@@ -17,7 +17,7 @@ An automated post-installation script to recreate the classic **Manjaro Awesome 
 1. Log in as your regular user (do **not** run as `root`) and clone this repository:
    ```bash
    sudo pacman -Sy --noconfirm git
-   git clone https://github.com<YOUR-GITHUB-USERNAME>/arch-awesome.git
+   git clone https://github.com/seantum/arch-awesome.git
    cd arch-awesome
    ```
 
