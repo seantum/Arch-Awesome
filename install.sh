@@ -17,25 +17,26 @@ sudo pacman -S --needed --noconfirm \
     vlc audacious pavucontrol volumeicon \
     viewnior gimp flameshot \
     libreoffice-fresh evince mousepad vim \
-    network-manager-applet xfce4-power-manager \
+    networkmanager network-manager-applet xfce4-power-manager \
     lxappearance arandr nitrogen clipit conky numlockx xdotool \
     gparted htop btop fastfetch timeshift \
     noto-fonts noto-fonts-emoji ttf-dejavu ttf-jetbrains-mono-nerd xcursor-breeze
 
-echo "=== 3. VirtualBox Guest Utils aktivieren ==="
+echo "=== 3. VirtualBox Guest Utils aktivieren (falls in VirtualBox) ==="
 if systemd-detect-virt | grep -qi "oracle"; then
     sudo pacman -S --needed --noconfirm virtualbox-guest-utils
     sudo systemctl enable vboxservice
 fi
 
-echo "=== 4. AUR-Helper (yay) installieren ==="
+echo "=== 4. AUR-Helper (yay) sauber installieren ==="
 if ! command -v yay &> /dev/null; then
     cd /tmp
-    rm -rf yay-bin
+    rm -rf yay
     git clone https://archlinux.org
-    cd yay-bin
+    cd yay
     makepkg -si --noconfirm
     cd ~
+    rm -rf /tmp/yay
 fi
 
 echo "=== 5. Pamac, Lua-Module & Nord-Themes aus dem AUR installieren ==="
@@ -64,14 +65,13 @@ cp -r /tmp/desktop-settings/community/awesome/skel/. ~/
 mkdir -p ~/.config/awesome/themes
 cp -r /tmp/awesome-copycats-nord/themes/* ~/.config/awesome/themes/
 
-# Eine garantierte, moderne rc.lua im Manjaro-Stil mit Nord-Theme & Super+Enter einrichten
+# Moderne rc.lua im Manjaro-Stil mit Nord-Theme & Super+Enter einrichten
 if [ -f /tmp/awesome-copycats-nord/rc.lua ]; then
     cp /tmp/awesome-copycats-nord/rc.lua ~/.config/awesome/rc.lua
 fi
 
 RC_LUA="$HOME/.config/awesome/rc.lua"
 if [ -f "$RC_LUA" ]; then
-    # Terminal, Browser und Nord-Theme ('multicolor') fest verdrahten
     sed -i 's/local chosen_theme = .*/local chosen_theme = "multicolor"/' "$RC_LUA"
     sed -i 's/local terminal = .*/local terminal = "alacritty"/' "$RC_LUA"
     sed -i 's/local browser = .*/local browser = "firefox"/' "$RC_LUA"
