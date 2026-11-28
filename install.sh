@@ -28,7 +28,11 @@ if systemd-detect-virt | grep -qi "oracle"; then
     sudo systemctl enable vboxservice
 fi
 
-echo "=== 4. AUR-Helper (yay) sauber installieren ==="
+echo "=== 4. makepkg optimieren (alle CPU-Kerne nutzen & Debug-Pakete deaktivieren) ==="
+sudo sed -i "s/^#MAKEFLAGS=.*/MAKEFLAGS=\"-j$(nproc)\"/" /etc/makepkg.conf
+sudo sed -i 's/\bdebug\b/!debug/g' /etc/makepkg.conf
+
+echo "=== 5. AUR-Helper (yay) sauber installieren ==="
 if ! command -v yay &> /dev/null; then
     cd /tmp
     rm -rf yay
@@ -39,7 +43,7 @@ if ! command -v yay &> /dev/null; then
     rm -rf /tmp/yay
 fi
 
-echo "=== 5. Pamac, Lua-Module & Nord-Themes aus dem AUR installieren ==="
+echo "=== 6. Pamac, Lua-Module & Nord-Themes aus dem AUR installieren ==="
 for pkg in lain-git awesome-freedesktop-git nordic-theme nordzy-icon-theme libpamac-aur pamac-aur; do
     yay -S --needed --noconfirm "$pkg" || echo "WARNUNG: $pkg konnte nicht installiert werden, mache weiter..."
 done
@@ -49,7 +53,7 @@ if [ -f /etc/pamac.conf ]; then
     sudo sed -i 's/^#CheckAURUpdates/CheckAURUpdates/' /etc/pamac.conf
 fi
 
-echo "=== 6. Manjaro Awesome Archiv-Konfiguration & Nord-Theme einrichten ==="
+echo "=== 7. Manjaro Awesome Archiv-Konfiguration & Nord-Theme einrichten ==="
 cd /tmp
 rm -rf desktop-settings awesome-copycats-nord
 git clone --depth=1 https://github.com
@@ -79,7 +83,7 @@ if [ -f "$RC_LUA" ]; then
     sed -i 's/terminator/alacritty/g' "$RC_LUA"
 fi
 
-echo "=== 7. Nord-Wallpaper & Nitrogen konfigurieren ==="
+echo "=== 8. Nord-Wallpaper & Nitrogen konfigurieren ==="
 WALL_DIR="$HOME/Bilder/Wallpapers"
 mkdir -p "$WALL_DIR" ~/.config/nitrogen
 curl -fL "https://githubusercontent.com" -o "$WALL_DIR/nord-arch.png"
@@ -91,7 +95,7 @@ mode=5
 bgcolor=#2e3440
 EOF
 
-echo "=== 8. GTK, Icons & LightDM out-of-the-box aktivieren ==="
+echo "=== 9. GTK, Icons & LightDM out-of-the-box aktivieren ==="
 mkdir -p ~/.config/gtk-3.0
 cat <<EOF > ~/.config/gtk-3.0/settings.ini
 [Settings]
@@ -118,6 +122,6 @@ sudo systemctl set-default graphical.target
 sudo systemctl enable NetworkManager
 sudo systemctl enable --force lightdm
 
-echo "=== 9. Syntax-Check ==="
+echo "=== 10. Syntax-Check ==="
 awesome -k
 echo "=== FERTIG! Starte jetzt neu mit: sudo reboot ==="
