@@ -35,7 +35,7 @@ fi
 
 echo "=== 4. makepkg beschleunigen ==="
 sudo sed -i "s/^#MAKEFLAGS=.*/MAKEFLAGS=\"-j$(nproc)\"/" /etc/makepkg.conf
-sudo sed -i 's/\bdebug\b/!debug/g' /etc/makepkg.conf
+sudo sed -i 's/!\+debug/debug/g; s/\bdebug\b/!debug/g' /etc/makepkg.conf
 
 echo "=== 5. AUR-Helper (yay) installieren ==="
 if ! command -v yay &> /dev/null; then
@@ -63,13 +63,11 @@ WALL_DIR="$HOME/Bilder/Wallpapers"
 WALL_FILE="$WALL_DIR/nord-arch.png"
 mkdir -p "$WALL_DIR" "$HOME/.config/nitrogen"
 
-# Nimmt ein echtes Bild aus dem installierten nordic-wallpapers Paket (Fallback: einfarbiges Nord-PNG via ImageMagick/Python oder GTK-Background)
 FOUND_WALL=$(find /usr/share/backgrounds/nordic-wallpapers -type f \( -iname "*.png" -o -iname "*.jpg" \) 2>/dev/null | sort | head -n 1)
 
 if [ -n "$FOUND_WALL" ]; then
     cp "$FOUND_WALL" "$WALL_FILE"
 else
-    # Fallback: Erzeugt ein sauberes #2e3440 Nord-Hintergrundbild direkt lokal mit Python
     python3 -c '
 import zlib, struct
 w, h = 1920, 1080
