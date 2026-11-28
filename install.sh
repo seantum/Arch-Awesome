@@ -63,11 +63,9 @@ WALL_DIR="$HOME/Bilder/Wallpapers"
 WALL_FILE="$WALL_DIR/nord-wallpaper.png"
 mkdir -p "$WALL_DIR" "$HOME/.config/nitrogen"
 
-# Lädt echte Nord-Wallpaper direkt ohne kaputtes AUR-Paket
 curl -fsSL "https://githubusercontent.com" -o "$WALL_FILE" || \
 curl -fsSL "https://githubusercontent.com" -o "$WALL_FILE" || true
 
-# Falls kein Download klappte, lokales #2e3440 Nord-PNG erzeugen
 if [ ! -s "$WALL_FILE" ]; then
     python3 -c '
 import zlib, struct
@@ -87,10 +85,13 @@ mode=5
 bgcolor=#2e3440
 EOF
 
-echo "=== 8. AwesomeWM Config inkl. Submodulen (lain & freedesktop) einrichten ==="
+echo "=== 8. AwesomeWM Config & Lua-Module (einzeln ohne Submodule) einrichten ==="
 rm -rf "$HOME/.config/awesome"
-# Ohne --depth 1 klonen, damit Submodule (lain & freedesktop) garantiert vollständig geladen werden
-git clone --recurse-submodules https://github.com/lcpz/awesome-copycats.git "$HOME/.config/awesome"
+git clone https://github.com "$HOME/.config/awesome"
+rm -rf "$HOME/.config/awesome/lain" "$HOME/.config/awesome/freedesktop"
+git clone https://github.com "$HOME/.config/awesome/lain"
+git clone https://github.com "$HOME/.config/awesome/freedesktop"
+
 cp "$HOME/.config/awesome/rc.lua.template" "$HOME/.config/awesome/rc.lua"
 
 RC_LUA="$HOME/.config/awesome/rc.lua"
