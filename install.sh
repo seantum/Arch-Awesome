@@ -48,8 +48,8 @@ if ! command -v yay &> /dev/null; then
     rm -rf /tmp/yay
 fi
 
-echo "=== 6. Pamac & Nord-Themes aus dem AUR installieren ==="
-for pkg in nordic-theme nordzy-icon-theme libpamac-aur pamac-aur; do
+echo "=== 6. Pamac, Nord-Themes & Nord-Wallpapers aus dem AUR installieren ==="
+for pkg in nordic-theme nordzy-icon-theme nordic-wallpapers libpamac-aur pamac-aur; do
     yay -S --needed --noconfirm "$pkg" || echo "WARNUNG: $pkg übersprungen"
 done
 
@@ -58,11 +58,28 @@ if [ -f /etc/pamac.conf ]; then
     sudo sed -i 's/^#CheckAURUpdates/CheckAURUpdates/' /etc/pamac.conf
 fi
 
-echo "=== 7. Nord-Wallpaper herunterladen ==="
+echo "=== 7. Nord-Wallpaper einbinden ==="
 WALL_DIR="$HOME/Bilder/Wallpapers"
 WALL_FILE="$WALL_DIR/nord-arch.png"
 mkdir -p "$WALL_DIR" "$HOME/.config/nitrogen"
-curl -fL "https://githubusercontent.com" -o "$WALL_FILE"
+
+# Nimmt ein echtes Bild aus dem installierten nordic-wallpapers Paket (Fallback: einfarbiges Nord-PNG via ImageMagick/Python oder GTK-Background)
+FOUND_WALL=$(find /usr/share/backgrounds/nordic-wallpapers -type f \( -iname "*.png" -o -iname "*.jpg" \) 2>/dev/null | sort | head -n 1)
+
+if [ -n "$FOUND_WALL" ]; then
+    cp "$FOUND_WALL" "$WALL_FILE"
+else
+    # Fallback: Erzeugt ein sauberes #2e3440 Nord-Hintergrundbild direkt lokal mit Python
+    python3 -c '
+import zlib, struct
+w, h = 1920, 1080
+raw = b"".join(b"\x00" + b"\x2e\x34\x40" * w for _ in range(h))
+def chunk(t, d):
+    return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+open("'"$WALL_FILE"'", "wb").write(png)
+'
+fi
 
 cat <<EOF > "$HOME/.config/nitrogen/bg-saved.cfg"
 [xin_-1]
@@ -73,24 +90,21 @@ EOF
 
 echo "=== 8. AwesomeWM Config inkl. Submodulen (lain & freedesktop) einrichten ==="
 rm -rf "$HOME/.config/awesome"
-git clone --recurse-submodules --remote-submodules --depth 1 https://github.com/lcpz/awesome-copycats.git "$HOME/.config/awesome"
+git clone --recurse-submodules --remote-submodules --depth 1 https://github.com "$HOME/.config/awesome"
 cp "$HOME/.config/awesome/rc.lua.template" "$HOME/.config/awesome/rc.lua"
 
 RC_LUA="$HOME/.config/awesome/rc.lua"
 
-# Theme auf powerarrow-dark (Nord-ähnlich) und Standard-Apps setzen
 sed -i 's/local chosen_theme = .*/local chosen_theme = "powerarrow-dark"/' "$RC_LUA"
 sed -i 's/local terminal     = .*/local terminal     = "alacritty"/' "$RC_LUA"
 sed -i 's/local browser      = .*/local browser      = "firefox"/' "$RC_LUA"
 sed -i 's/urxvtc/alacritty/g; s/urxvt/alacritty/g; s/xterm/alacritty/g' "$RC_LUA"
 
-# Theme-Wallpaper durch unser Nord-Wallpaper ersetzen
 THEME_LUA="$HOME/.config/awesome/themes/powerarrow-dark/theme.lua"
 if [ -f "$THEME_LUA" ]; then
     sed -i "s|theme.wallpaper.*|theme.wallpaper = \"$WALL_FILE\"|" "$THEME_LUA"
 fi
 
-# Autostart & Manjaro-Shortcuts (Super+Enter, Super+D) anhängen
 cat << 'EOF' >> "$RC_LUA"
 
 -- === Autostart ===
