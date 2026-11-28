@@ -48,8 +48,8 @@ if ! command -v yay &> /dev/null; then
     rm -rf /tmp/yay
 fi
 
-echo "=== 6. Pamac, Nord-Themes & Nord-Wallpapers aus dem AUR installieren ==="
-for pkg in nordic-theme nordzy-icon-theme nordic-wallpapers pamac-aur; do
+echo "=== 6. Pamac & Nord-Themes aus dem AUR installieren ==="
+for pkg in nordic-theme nordzy-icon-theme pamac-aur; do
     yay -S --needed --noconfirm "$pkg" || echo "WARNUNG: $pkg übersprungen"
 done
 
@@ -60,14 +60,15 @@ fi
 
 echo "=== 7. Nord-Wallpaper einbinden ==="
 WALL_DIR="$HOME/Bilder/Wallpapers"
-WALL_FILE="$WALL_DIR/nord-arch.png"
+WALL_FILE="$WALL_DIR/nord-wallpaper.png"
 mkdir -p "$WALL_DIR" "$HOME/.config/nitrogen"
 
-FOUND_WALL=$(find /usr/share/backgrounds/nordic-wallpapers -type f \( -iname "*.png" -o -iname "*.jpg" \) 2>/dev/null | sort | head -n 1)
+# Lädt echte Nord-Wallpaper direkt ohne kaputtes AUR-Paket
+curl -fsSL "https://githubusercontent.com" -o "$WALL_FILE" || \
+curl -fsSL "https://githubusercontent.com" -o "$WALL_FILE" || true
 
-if [ -n "$FOUND_WALL" ]; then
-    cp "$FOUND_WALL" "$WALL_FILE"
-else
+# Falls kein Download klappte, lokales #2e3440 Nord-PNG erzeugen
+if [ ! -s "$WALL_FILE" ]; then
     python3 -c '
 import zlib, struct
 w, h = 1920, 1080
@@ -88,7 +89,8 @@ EOF
 
 echo "=== 8. AwesomeWM Config inkl. Submodulen (lain & freedesktop) einrichten ==="
 rm -rf "$HOME/.config/awesome"
-git clone --recurse-submodules --remote-submodules --depth 1 https://github.com "$HOME/.config/awesome"
+# Ohne --depth 1 klonen, damit Submodule (lain & freedesktop) garantiert vollständig geladen werden
+git clone --recurse-submodules https://github.com/lcpz/awesome-copycats.git "$HOME/.config/awesome"
 cp "$HOME/.config/awesome/rc.lua.template" "$HOME/.config/awesome/rc.lua"
 
 RC_LUA="$HOME/.config/awesome/rc.lua"
@@ -103,7 +105,6 @@ if [ -f "$THEME_LUA" ]; then
     sed -i "s|theme.wallpaper.*|theme.wallpaper = \"$WALL_FILE\"|" "$THEME_LUA"
 fi
 
-# AwesomeWM 4.3 kompatibler Autostart (ohne Duplikate bei Reload) & Shortcuts
 cat << 'EOF' >> "$RC_LUA"
 
 -- === Autostart (nur einmal pro Sitzung) ===
