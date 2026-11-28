@@ -49,7 +49,7 @@ if ! command -v yay &> /dev/null; then
 fi
 
 echo "=== 6. Pamac, Nord-Themes & Nord-Wallpapers aus dem AUR installieren ==="
-for pkg in nordic-theme nordzy-icon-theme nordic-wallpapers libpamac-aur pamac-aur; do
+for pkg in nordic-theme nordzy-icon-theme nordic-wallpapers pamac-aur; do
     yay -S --needed --noconfirm "$pkg" || echo "WARNUNG: $pkg übersprungen"
 done
 
@@ -103,23 +103,36 @@ if [ -f "$THEME_LUA" ]; then
     sed -i "s|theme.wallpaper.*|theme.wallpaper = \"$WALL_FILE\"|" "$THEME_LUA"
 fi
 
+# AwesomeWM 4.3 kompatibler Autostart (ohne Duplikate bei Reload) & Shortcuts
 cat << 'EOF' >> "$RC_LUA"
 
--- === Autostart ===
-awful.spawn.with_shell("picom -b")
-awful.spawn.with_shell("nitrogen --restore")
-awful.spawn.with_shell("nm-applet")
-awful.spawn.with_shell("volumeicon")
-awful.spawn.with_shell("xfce4-power-manager")
-awful.spawn.with_shell("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
+-- === Autostart (nur einmal pro Sitzung) ===
+local function run_once(cmd)
+    local findme = cmd
+    local firstspace = cmd:find(" ")
+    if firstspace then
+        findme = cmd:sub(0, firstspace - 1)
+    end
+    awful.spawn.with_shell(string.format("pgrep -u $USER -x %s > /dev/null || (%s)", findme, cmd))
+end
 
--- === Manjaro Keybindings ===
-awful.keyboard.append_global_keybindings({
+run_once("picom -b")
+run_once("nm-applet")
+run_once("volumeicon")
+run_once("xfce4-power-manager")
+awful.spawn.with_shell("nitrogen --restore")
+awful.spawn.with_shell("pgrep -f polkit-gnome-authentication-agent-1 > /dev/null || /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &")
+
+-- === Manjaro Keybindings (Awesome 4.3 kompatibel) ===
+root.keys(gears.table.join(
+    root.keys(),
     awful.key({ "Mod4" }, "Return", function () awful.spawn("alacritty") end,
               {description = "open alacritty", group = "launcher"}),
     awful.key({ "Mod4" }, "d", function () awful.spawn("rofi -show drun") end,
               {description = "rofi launcher", group = "launcher"}),
-})
+    awful.key({ "Mod4" }, "q", function () if client.focus then client.focus:kill() end end,
+              {description = "close focused window", group = "client"})
+))
 EOF
 
 echo "=== 9. GTK, Icons & LightDM aktivieren ==="
