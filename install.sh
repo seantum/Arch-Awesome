@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 
-echo "=== 1. System aktualisieren & Xorg/Grafik-Basis installieren ==="
+# Sicherstellen, dass das Skript NICHT als root läuft
+if [ "$EUID" -eq 0 ]; then
+  echo "FEHLER: Bitte führe dieses Skript als normaler Benutzer aus (nicht mit sudo)!"
+  exit 1
+fi
+
+echo "=== 1. System & Grafik-Basis installieren ==="
 sudo pacman -Syu --noconfirm
 sudo pacman -S --needed --noconfirm \
     base-devel git wget curl unzip p7zip unrar \
@@ -22,17 +28,17 @@ sudo pacman -S --needed --noconfirm \
     gparted htop btop fastfetch timeshift \
     noto-fonts noto-fonts-emoji ttf-dejavu ttf-jetbrains-mono-nerd xcursor-breeze
 
-echo "=== 3. VirtualBox Guest Utils aktivieren (falls in VirtualBox) ==="
+echo "=== 3. VirtualBox Guest Utils aktivieren ==="
 if systemd-detect-virt | grep -qi "oracle"; then
     sudo pacman -S --needed --noconfirm virtualbox-guest-utils
     sudo systemctl enable vboxservice
 fi
 
-echo "=== 4. makepkg optimieren (alle CPU-Kerne nutzen & Debug-Pakete deaktivieren) ==="
+echo "=== 4. makepkg beschleunigen (Multi-Core & ohne Debug-Pakete) ==="
 sudo sed -i "s/^#MAKEFLAGS=.*/MAKEFLAGS=\"-j$(nproc)\"/" /etc/makepkg.conf
 sudo sed -i 's/\bdebug\b/!debug/g' /etc/makepkg.conf
 
-echo "=== 5. AUR-Helper (yay) sauber installieren ==="
+echo "=== 5. AUR-Helper (yay) installieren ==="
 if ! command -v yay &> /dev/null; then
     cd /tmp
     rm -rf yay
@@ -43,9 +49,9 @@ if ! command -v yay &> /dev/null; then
     rm -rf /tmp/yay
 fi
 
-echo "=== 6. Pamac, Lua-Module & Nord-Themes aus dem AUR installieren ==="
+echo "=== 6. Pamac, Lua-Module & Nord-Themes installieren ==="
 for pkg in lain-git awesome-freedesktop-git nordic-theme nordzy-icon-theme libpamac-aur pamac-aur; do
-    yay -S --needed --noconfirm "$pkg" || echo "WARNUNG: $pkg konnte nicht installiert werden, mache weiter..."
+    yay -S --needed --noconfirm "$pkg" || echo "WARNUNG: $pkg übersprungen"
 done
 
 if [ -f /etc/pamac.conf ]; then
@@ -53,51 +59,65 @@ if [ -f /etc/pamac.conf ]; then
     sudo sed -i 's/^#CheckAURUpdates/CheckAURUpdates/' /etc/pamac.conf
 fi
 
-echo "=== 7. Manjaro Awesome Archiv-Konfiguration & Nord-Theme einrichten ==="
-cd /tmp
-rm -rf desktop-settings awesome-copycats-nord
-git clone --depth=1 https://github.com
-git clone --depth=1 https://github.com awesome-copycats-nord
-
-mkdir -p ~/.config_backup
-[ -d ~/.config/awesome ] && mv ~/.config/awesome ~/.config_backup/awesome_$(date +%s)
-
-# Manjaro Skel-Dateien (picom, rofi, Xresources, awesome) kopieren
-cp -r /tmp/desktop-settings/community/awesome/skel/. ~/
-
-# Nord-Themes in das Awesome-Verzeichnis kopieren
-mkdir -p ~/.config/awesome/themes
-cp -r /tmp/awesome-copycats-nord/themes/* ~/.config/awesome/themes/
-
-# Moderne rc.lua im Manjaro-Stil mit Nord-Theme & Super+Enter einrichten
-if [ -f /tmp/awesome-copycats-nord/rc.lua ]; then
-    cp /tmp/awesome-copycats-nord/rc.lua ~/.config/awesome/rc.lua
-fi
-
-RC_LUA="$HOME/.config/awesome/rc.lua"
-if [ -f "$RC_LUA" ]; then
-    sed -i 's/local chosen_theme = .*/local chosen_theme = "multicolor"/' "$RC_LUA"
-    sed -i 's/local terminal = .*/local terminal = "alacritty"/' "$RC_LUA"
-    sed -i 's/local browser = .*/local browser = "firefox"/' "$RC_LUA"
-    sed -i 's/urxvt/alacritty/g' "$RC_LUA"
-    sed -i 's/terminator/alacritty/g' "$RC_LUA"
-fi
-
-echo "=== 8. Nord-Wallpaper & Nitrogen konfigurieren ==="
+echo "=== 7. Nord-Wallpaper herunterladen & konfigurieren ==="
 WALL_DIR="$HOME/Bilder/Wallpapers"
-mkdir -p "$WALL_DIR" ~/.config/nitrogen
-curl -fL "https://githubusercontent.com" -o "$WALL_DIR/nord-arch.png"
+WALL_FILE="$WALL_DIR/nord-arch.png"
+mkdir -p "$WALL_DIR" "$HOME/.config/nitrogen"
+curl -fL "https://githubusercontent.com" -o "$WALL_FILE"
 
-cat <<EOF > ~/.config/nitrogen/bg-saved.cfg
+cat <<EOF > "$HOME/.config/nitrogen/bg-saved.cfg"
 [xin_-1]
-file=$WALL_DIR/nord-arch.png
+file=$WALL_FILE
 mode=5
 bgcolor=#2e3440
 EOF
 
+echo "=== 8. Manjaro Awesome Config & Nord-Theme direkt einrichten ==="
+rm -rf "$HOME/.config/awesome"
+mkdir -p "$HOME/.config/awesome/themes"
+
+cd /tmp
+rm -rf desktop-settings awesome-copycats
+git clone --depth=1 https://github.com
+git clone --depth=1 https://github.com
+
+# Manjaro Skel-Dateien kopieren (picom, rofi, Xresources)
+cp -rn /tmp/desktop-settings/community/awesome/skel/. "$HOME/" 2>/dev/null || true
+
+# Copycats Themes und Basis-rc.lua kopieren
+cp -r /tmp/awesome-copycats/themes/* "$HOME/.config/awesome/themes/"
+cp /tmp/awesome-copycats/rc.lua.template "$HOME/.config/awesome/rc.lua"
+
+# rc.lua auf Nord ('multicolor'), Alacritty, Firefox, Rofi & Autostart (inkl. Nitrogen) anpassen
+RC_LUA="$HOME/.config/awesome/rc.lua"
+sed -i 's/local chosen_theme = .*/local chosen_theme = "multicolor"/' "$RC_LUA"
+sed -i 's/local terminal     = .*/local terminal     = "alacritty"/' "$RC_LUA"
+sed -i 's/local browser      = .*/local browser      = "firefox"/' "$RC_LUA"
+sed -i 's/urxvtc/alacritty/g; s/urxvt/alacritty/g; s/xterm/alacritty/g' "$RC_LUA"
+
+# Autostart-Programme (Picom, Nitrogen Wallpaper, NetworkManager, Volume, Polkit) direkt in rc.lua anhängen
+cat << 'EOF' >> "$RC_LUA"
+
+-- === Manjaro Nord Autostart ===
+awful.spawn.with_shell("picom -b")
+awful.spawn.with_shell("nitrogen --restore")
+awful.spawn.with_shell("nm-applet")
+awful.spawn.with_shell("volumeicon")
+awful.spawn.with_shell("xfce4-power-manager")
+awful.spawn.with_shell("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
+
+-- Zusätzliche Manjaro-Shortcuts (Super+Enter für Terminal, Super+D für Rofi)
+awful.keyboard.append_global_keybindings({
+    awful.key({ "Mod4" }, "Return", function () awful.spawn("alacritty") end,
+              {description = "open alacritty", group = "launcher"}),
+    awful.key({ "Mod4" }, "d", function () awful.spawn("rofi -show drun") end,
+              {description = "rofi launcher", group = "launcher"}),
+})
+EOF
+
 echo "=== 9. GTK, Icons & LightDM out-of-the-box aktivieren ==="
-mkdir -p ~/.config/gtk-3.0
-cat <<EOF > ~/.config/gtk-3.0/settings.ini
+mkdir -p "$HOME/.config/gtk-3.0"
+cat <<EOF > "$HOME/.config/gtk-3.0/settings.ini"
 [Settings]
 gtk-theme-name=Nordic
 gtk-icon-theme-name=Nordzy-dark
@@ -122,6 +142,7 @@ sudo systemctl set-default graphical.target
 sudo systemctl enable NetworkManager
 sudo systemctl enable --force lightdm
 
-echo "=== 10. Syntax-Check ==="
+echo "=== 10. Prüfung ==="
+ls -lh "$HOME/.config/awesome/rc.lua" "$WALL_FILE"
 awesome -k
-echo "=== FERTIG! Starte jetzt neu mit: sudo reboot ==="
+echo "=== ALLES BEREIT! Bitte jetzt 'sudo reboot' ausführen. ==="
