@@ -330,8 +330,9 @@ install_official picom
 mkdir -p "$HOME/.config/picom"
 backup_file "$HOME/.config/picom/picom.conf"
 
-# In VMs fehlt meist brauchbares GLX -> xrender, auf Hardware glx (inkl. Blur)
-if systemd-detect-virt --vm --quiet; then PICOM_BACKEND="xrender"; else PICOM_BACKEND="glx"; fi
+# Blur braucht das glx-Backend -> immer zuerst glx versuchen (auch in VMs, dort per
+# Software-Rendering). Nur wenn Picom damit nicht startet, gibt es unten den xrender-Fallback.
+PICOM_BACKEND="${PICOM_BACKEND:-glx}"
 echo "Picom-Backend: $PICOM_BACKEND"
 
 cat > "$HOME/.config/picom/picom.conf" <<EOF
@@ -339,7 +340,7 @@ cat > "$HOME/.config/picom/picom.conf" <<EOF
 
 backend = "${PICOM_BACKEND}";
 vsync = true;
-use-damage = true;
+use-damage = false;
 log-level = "warn";
 
 # --- Schatten ---
@@ -361,10 +362,14 @@ fade-out-step = 0.06;
 fade-delta = 8;
 
 # --- Transparenz ---
+# Fokuswechsel darf das Aussehen nie verändern: kein Dimmen, keine Sonderbehandlung
+active-opacity = 1.0;
 inactive-opacity = 1.0;
+inactive-dim = 0.0;
 frame-opacity = 1.0;
 inactive-opacity-override = false;
-focus-exclude = [ "class_g = 'Rofi'" ];
+# Alacritty/Rofi gelten für Picom immer als "fokussiert"
+focus-exclude = [ "class_g = 'Alacritty'", "class_g = 'Rofi'" ];
 opacity-rule = [
     "100:class_g = 'Alacritty'",
     "100:class_g = 'firefox'",
@@ -416,7 +421,14 @@ if [ -n "${DISPLAY:-}" ]; then
     picom -b || true
     sleep 2
     if pgrep -x picom >/dev/null; then
-        echo "Picom läuft mit der neuen Konfiguration."
+        echo "Picom läuft mit der neuen Konfiguration (Backend: $PICOM_BACKEND, Blur aktiv)."
+    elif [ "$PICOM_BACKEND" = "glx" ]; then
+        warn "Picom startet mit glx nicht - Fallback auf xrender (OHNE Blur)."
+        sed -i 's/^backend = .*/backend = "xrender";/' "$HOME/.config/picom/picom.conf"
+        sed -i '/^# --- Blur/,$d' "$HOME/.config/picom/picom.conf"
+        picom -b || true
+        sleep 2
+        pgrep -x picom >/dev/null || warn "Picom startet auch mit xrender nicht: picom --log-level=debug"
     else
         warn "Picom ist nicht gestartet - Fehler prüfen mit: picom --log-level=debug"
     fi
