@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+set -e
+
 if [ "$EUID" -eq 0 ]; then
   echo "FEHLER: Bitte führe dieses Skript als normaler Benutzer aus (nicht mit sudo)!"
   exit 1
@@ -78,29 +80,83 @@ mode=5
 bgcolor=#2e3440
 EOF
 
-echo "=== 8. AwesomeWM Config & Lua-Module einrichten ==="
+echo "=== 8. AwesomeWM (Copycats / Manjaro-Look) & Module einrichten ==="
 rm -rf "$HOME/.config/awesome"
-git clone https://github.com/awesomeWM/awesome.git "$HOME/.config/awesome"
-# Falls du die Standard-Manjaro-Awesome-Konfiguration nutzen willst, klone stattdessen das entsprechende Repo oder nutze die Default-Config:
-# git clone https://github.com/manjaro-awesome/getConfig.git "$HOME/.config/awesome"
+git clone --recursive https://github.com/lcpz/awesome-copycats.git "$HOME/.config/awesome"
 
-# Da AwesomeWM standardmäßig ein rc.lua mitbringt:
-if [ -f "$HOME/.config/awesome/rc.lua.template" ]; then
-    cp "$HOME/.config/awesome/rc.lua.template" "$HOME/.config/awesome/rc.lua"
-elif [ ! -f "$HOME/.config/awesome/rc.lua" ]; then
-    cp /etc/xdg/awesome/rc.lua "$HOME/.config/awesome/rc.lua"
+# Fallback, falls Submodule nicht vollständig geladen wurden
+if [ ! -d "$HOME/.config/awesome/lain/init.lua" ] && [ ! -f "$HOME/.config/awesome/lain/init.lua" ]; then
+    rm -rf "$HOME/.config/awesome/lain"
+    git clone https://github.com/lcpz/lain.git "$HOME/.config/awesome/lain"
+fi
+if [ ! -f "$HOME/.config/awesome/freedesktop/init.lua" ]; then
+    rm -rf "$HOME/.config/awesome/freedesktop"
+    git clone https://github.com/lcpz/awesome-freedesktop.git "$HOME/.config/awesome/freedesktop"
 fi
 
+cp "$HOME/.config/awesome/rc.lua.template" "$HOME/.config/awesome/rc.lua"
 RC_LUA="$HOME/.config/awesome/rc.lua"
+
+# Theme auf powerarrow-dark (Manjaro-Optik) und Alacritty als Standard-Terminal setzen
+sed -i 's/local chosen_theme = .*/local chosen_theme = "powerarrow-dark"/' "$RC_LUA"
 sed -i 's/local terminal     = .*/local terminal     = "alacritty"/' "$RC_LUA"
 sed -i 's/local browser      = .*/local browser      = "firefox"/' "$RC_LUA"
+sed -i 's/"urxvtc"/"alacritty"/g; s/"urxvt"/"alacritty"/g; s/"xterm"/"alacritty"/g' "$RC_LUA"
+sed -i 's/urxvtc/alacritty/g; s/urxvt/alacritty/g; s/xterm/alacritty/g' "$RC_LUA"
 
-THEME_LUA="$HOME/.config/awesome/themes/default/theme.lua"
+THEME_LUA="$HOME/.config/awesome/themes/powerarrow-dark/theme.lua"
 if [ -f "$THEME_LUA" ]; then
     sed -i "s|theme.wallpaper.*|theme.wallpaper = \"$WALL_FILE\"|" "$THEME_LUA"
 fi
 
-echo "=== 9. GTK, Icons & LightDM aktivieren ==="
+# Autostart & Manjaro-Keybindings sauber ans Ende anhängen (hier sind awful & gears bereits geladen)
+cat << 'EOF' >> "$RC_LUA"
+
+-- === Autostart (nur einmal pro Sitzung) ===
+local function run_once(cmd)
+    local findme = cmd
+    local firstspace = cmd:find(" ")
+    if firstspace then
+        findme = cmd:sub(0, firstspace - 1)
+    end
+    awful.spawn.with_shell(string.format("pgrep -u $USER -x %s > /dev/null || (%s)", findme, cmd))
+end
+
+run_once("picom -b")
+run_once("nm-applet")
+run_once("volumeicon")
+run_once("xfce4-power-manager")
+awful.spawn.with_shell("nitrogen --restore")
+awful.spawn.with_shell("pgrep -f polkit-gnome-authentication-agent-1 > /dev/null || /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &")
+
+-- === Manjaro Keybindings ===
+root.keys(gears.table.join(
+    root.keys(),
+    awful.key({ "Mod4" }, "Return", function () awful.spawn("alacritty") end,
+              {description = "open alacritty", group = "launcher"}),
+    awful.key({ "Mod4" }, "d", function () awful.spawn("rofi -show drun") end,
+              {description = "rofi launcher", group = "launcher"}),
+    awful.key({ "Mod4" }, "q", function () if client.focus then client.focus:kill() end end,
+              {description = "close focused window", group = "client"})
+))
+EOF
+
+echo "=== 9. Alacritty-Basis-Konfiguration (kompatibel mit VM & Hardware) ==="
+mkdir -p "$HOME/.config/alacritty"
+cat <<EOF > "$HOME/.config/alacritty/alacritty.toml"
+[font]
+size = 11.0
+
+[font.normal]
+family = "JetBrainsMono Nerd Font"
+style = "Regular"
+
+[window]
+opacity = 0.95
+padding = { x = 8, y = 8 }
+EOF
+
+echo "=== 10. GTK, Icons & LightDM aktivieren ==="
 mkdir -p "$HOME/.config/gtk-3.0"
 cat <<EOF > "$HOME/.config/gtk-3.0/settings.ini"
 [Settings]
@@ -127,7 +183,7 @@ sudo systemctl set-default graphical.target
 sudo systemctl enable NetworkManager
 sudo systemctl enable --force lightdm
 
-echo "=== 10. Prüfung ==="
+echo "=== 11. Prüfung ==="
 ls -lh "$HOME/.config/awesome/rc.lua" "$WALL_FILE"
 awesome -k
 
