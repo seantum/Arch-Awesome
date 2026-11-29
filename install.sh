@@ -1,149 +1,261 @@
 #!/usr/bin/env bash
-set -e
+# =============================================================================
+# Arch Linux -> AwesomeWM im Stil der Manjaro Awesome Edition (Community)
+# Voraussetzung: frische Installation mit archinstall (offizielles ISO),
+#                normaler Benutzer mit sudo-Rechten, Internetverbindung.
+#
+# Aufruf:   bash arch-awesome-setup.sh
+# Optional: KEYMAP_X11=at INSTALL_PAMAC=0 bash arch-awesome-setup.sh
+# Log:      ~/arch-awesome-setup.log
+# =============================================================================
+set -euo pipefail
+
+KEYMAP_X11="${KEYMAP_X11:-de}"      # X11-Tastaturlayout (de, at, ch, us ...)
+INSTALL_PAMAC="${INSTALL_PAMAC:-1}" # 1 = pamac-aur aus dem AUR bauen (dauert lange)
+LOG="$HOME/arch-awesome-setup.log"
+
+info()  { printf '\n\033[1;34m=== %s ===\033[0m\n' "$*"; }
+warn()  { printf '\033[1;33mWARNUNG: %s\033[0m\n' "$*"; }
+die()   { printf '\033[1;31mFEHLER: %s\033[0m\n' "$*" >&2; exit 1; }
 
 if [ "$EUID" -eq 0 ]; then
-  echo "FEHLER: Bitte führe dieses Skript als normaler Benutzer aus (nicht mit sudo)!"
-  exit 1
+    die "Bitte als normaler Benutzer ausführen (nicht mit sudo/root)!"
 fi
+command -v sudo >/dev/null || die "sudo ist nicht installiert (als root: pacman -S sudo, Benutzer in Gruppe wheel)."
 
-echo "=== 1. System & Grafik-Basis installieren ==="
-sudo pacman -Syu --noconfirm
-sudo pacman -S --needed --noconfirm \
-    base-devel git wget curl unzip p7zip unrar \
-    xorg-server xorg-xinit xorg-xrandr xorg-xsetroot xterm \
-    xf86-video-vmware xf86-video-vesa mesa \
-    awesome picom rofi dmenu lightdm lightdm-gtk-greeter light-locker \
-    lua lua-lgi polkit-gnome archlinux-appstream-data
+exec > >(tee -a "$LOG") 2>&1
 
-echo "=== 2. Alle Programme der Manjaro Awesome Edition installieren ==="
-sudo pacman -S --needed --noconfirm \
+# --- sudo-Timestamp wach halten (lange AUR-Builds) ---------------------------
+sudo -v || die "sudo-Authentifizierung fehlgeschlagen (hat der Benutzer sudo-Rechte?)."
+( while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) 2>/dev/null &
+SUDO_KEEPALIVE_PID=$!
+trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
+
+curl -fsI --max-time 10 https://archlinux.org >/dev/null 2>&1 || die "Keine Internetverbindung."
+
+# --- Hilfsfunktion: nur Pakete installieren, die es in den Repos gibt --------
+install_official() {
+    local avail=() missing=() p
+    for p in "$@"; do
+        if pacman -Si "$p" &>/dev/null; then avail+=("$p"); else missing+=("$p"); fi
+    done
+    if [ "${#missing[@]}" -gt 0 ]; then
+        warn "Nicht in den offiziellen Repos gefunden (übersprungen): ${missing[*]}"
+    fi
+    if [ "${#avail[@]}" -gt 0 ]; then
+        sudo pacman -S --needed --noconfirm "${avail[@]}"
+    fi
+    return 0
+}
+
+# =============================================================================
+info "1. System aktualisieren & Grafik-Basis"
+# =============================================================================
+# Keyring zuerst, sonst gibt es bei älteren ISOs gelegentlich PGP-Fehler
+sudo pacman -Sy --needed --noconfirm archlinux-keyring
+sudo pacman -Su --noconfirm
+
+install_official \
+    base-devel git wget curl unzip p7zip unrar python \
+    xorg-server xorg-xinit xorg-xrandr xorg-xsetroot xorg-xset xterm mesa \
+    awesome picom rofi dmenu \
+    lightdm lightdm-gtk-greeter light-locker \
+    lua lua-lgi polkit-gnome archlinux-appstream-data xdg-user-dirs
+
+# Kernkomponenten müssen da sein, sonst hat das Weitermachen keinen Sinn
+for core in awesome lightdm lightdm-gtk-greeter xorg-server picom; do
+    pacman -Q "$core" &>/dev/null || die "Kernpaket '$core' ist nicht installiert."
+done
+
+# =============================================================================
+info "2. Audio-Stack (PipeWire) & Manjaro-Awesome-Programme"
+# =============================================================================
+install_official \
+    pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils pavucontrol volumeicon
+
+install_official \
     alacritty rxvt-unicode zsh zsh-completions \
     pcmanfm gvfs gvfs-mtp gvfs-smb file-roller ranger \
     firefox thunderbird transmission-gtk \
-    vlc audacious pavucontrol volumeicon \
+    vlc audacious \
     viewnior gimp flameshot \
     libreoffice-fresh evince mousepad vim \
     networkmanager network-manager-applet xfce4-power-manager \
-    lxappearance arandr nitrogen clipit conky numlockx xdotool \
+    lxappearance arandr nitrogen numlockx xdotool \
     gparted htop btop fastfetch timeshift \
-    noto-fonts noto-fonts-emoji ttf-dejavu ttf-jetbrains-mono-nerd xcursor-breeze
+    noto-fonts noto-fonts-emoji ttf-dejavu ttf-jetbrains-mono-nerd \
+    adwaita-icon-theme \
+    firefox-i18n-de thunderbird-i18n-de libreoffice-fresh-de hunspell-de
 
-echo "=== 3. VirtualBox Guest Utils aktivieren ==="
-if systemd-detect-virt | grep -qi "oracle"; then
-    sudo pacman -S --needed --noconfirm virtualbox-guest-utils
-    sudo systemctl enable vboxservice
+# =============================================================================
+info "3. Gast-Tools für virtuelle Maschinen (falls zutreffend)"
+# =============================================================================
+VIRT="$(systemd-detect-virt 2>/dev/null || true)"
+case "$VIRT" in
+    oracle)
+        install_official virtualbox-guest-utils
+        sudo systemctl enable vboxservice
+        getent group vboxsf >/dev/null && sudo usermod -aG vboxsf "$USER"
+        ;;
+    vmware)
+        install_official open-vm-tools
+        sudo systemctl enable vmtoolsd vmware-vmblock-fuse
+        ;;
+    kvm|qemu)
+        install_official spice-vdagent qemu-guest-agent
+        sudo systemctl enable qemu-guest-agent || true
+        ;;
+    *) echo "Keine unterstützte VM erkannt ('${VIRT:-none}') - überspringe." ;;
+esac
+
+# =============================================================================
+info "4. makepkg beschleunigen"
+# =============================================================================
+sudo sed -i "s/^#\?MAKEFLAGS=.*/MAKEFLAGS=\"-j$(nproc)\"/" /etc/makepkg.conf
+# Debug-Pakete abschalten (nur in der OPTIONS-Zeile)
+sudo sed -i '/^OPTIONS=/{s/!debug/debug/;s/\bdebug\b/!debug/}' /etc/makepkg.conf
+
+# =============================================================================
+info "5. AUR-Helper (yay) installieren"
+# =============================================================================
+if ! command -v yay &>/dev/null; then
+    rm -rf /tmp/yay-build
+    git clone https://aur.archlinux.org/yay.git /tmp/yay-build
+    ( cd /tmp/yay-build && makepkg -si --noconfirm )
+    rm -rf /tmp/yay-build
 fi
 
-echo "=== 4. makepkg beschleunigen ==="
-sudo sed -i "s/^#MAKEFLAGS=.*/MAKEFLAGS=\"-j$(nproc)\"/" /etc/makepkg.conf
-sudo sed -i 's/!\+debug/debug/g; s/\bdebug\b/!debug/g' /etc/makepkg.conf
+# =============================================================================
+info "6. AUR-Pakete: Nord-Themes, Clipboard-Manager (+ optional pamac)"
+# =============================================================================
+AUR_PKGS=(nordic-theme nordzy-icon-theme clipit)
+[ "$INSTALL_PAMAC" = "1" ] && AUR_PKGS+=(pamac-aur)
 
-echo "=== 5. AUR-Helper (yay) installieren ==="
-if ! command -v yay &> /dev/null; then
-    cd /tmp
-    rm -rf yay
-    git clone https://aur.archlinux.org/yay.git
-    cd yay
-    makepkg -si --noconfirm
-    cd ~
-    rm -rf /tmp/yay
-fi
-
-echo "=== 6. Pamac & Nord-Themes aus dem AUR installieren ==="
-for pkg in nordic-theme nordzy-icon-theme pamac-aur; do
-    yay -S --needed --noconfirm "$pkg" || echo "WARNUNG: $pkg übersprungen"
+for pkg in "${AUR_PKGS[@]}"; do
+    yay -S --needed --noconfirm "$pkg" || warn "AUR-Paket $pkg übersprungen"
 done
+
 if [ -f /etc/pamac.conf ]; then
-    sudo sed -i 's/^#EnableAUR/EnableAUR/' /etc/pamac.conf
-    sudo sed -i 's/^#CheckAURUpdates/CheckAURUpdates/' /etc/pamac.conf
+    sudo sed -i 's/^#EnableAUR/EnableAUR/; s/^#CheckAURUpdates/CheckAURUpdates/' /etc/pamac.conf
 fi
 
-echo "=== 7. Nord-Wallpaper einbinden ==="
+# =============================================================================
+info "7. Nord-Wallpaper erzeugen"
+# =============================================================================
 WALL_DIR="$HOME/Bilder/Wallpapers"
 WALL_FILE="$WALL_DIR/nord-wallpaper.png"
 mkdir -p "$WALL_DIR" "$HOME/.config/nitrogen"
 if [ ! -s "$WALL_FILE" ]; then
-    python3 -c '
-import zlib, struct
+    WALL_FILE="$WALL_FILE" python3 - <<'PY'
+import os, struct, zlib
 w, h = 1920, 1080
 raw = b"".join(b"\x00" + b"\x2e\x34\x40" * w for _ in range(h))
 def chunk(t, d):
     return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-open("'"$WALL_FILE"'", "wb").write(png)
-'
+png = (b"\x89PNG\r\n\x1a\n"
+       + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+       + chunk(b"IDAT", zlib.compress(raw))
+       + chunk(b"IEND", b""))
+with open(os.environ["WALL_FILE"], "wb") as f:
+    f.write(png)
+PY
 fi
-cat <<EOF > "$HOME/.config/nitrogen/bg-saved.cfg"
+cat > "$HOME/.config/nitrogen/bg-saved.cfg" <<EOF
 [xin_-1]
 file=$WALL_FILE
 mode=5
 bgcolor=#2e3440
 EOF
 
-echo "=== 8. AwesomeWM (Copycats / Manjaro-Look) & Module einrichten ==="
-rm -rf "$HOME/.config/awesome"
-git clone --recursive https://github.com/lcpz/awesome-copycats.git "$HOME/.config/awesome"
+# =============================================================================
+info "8. AwesomeWM (Copycats, powerarrow-dark) einrichten"
+# =============================================================================
+AWESOME_DIR="$HOME/.config/awesome"
+if [ -e "$AWESOME_DIR" ]; then
+    BACKUP="$AWESOME_DIR.bak.$(date +%Y%m%d-%H%M%S)"
+    mv "$AWESOME_DIR" "$BACKUP"
+    echo "Bestehende Awesome-Konfiguration gesichert nach: $BACKUP"
+fi
+mkdir -p "$HOME/.config"
+
+git clone --depth 1 --recurse-submodules --shallow-submodules \
+    https://github.com/lcpz/awesome-copycats.git "$AWESOME_DIR"
 
 # Fallback, falls Submodule nicht vollständig geladen wurden
-if [ ! -d "$HOME/.config/awesome/lain/init.lua" ] && [ ! -f "$HOME/.config/awesome/lain/init.lua" ]; then
-    rm -rf "$HOME/.config/awesome/lain"
-    git clone https://github.com/lcpz/lain.git "$HOME/.config/awesome/lain"
+if [ ! -f "$AWESOME_DIR/lain/init.lua" ]; then
+    rm -rf "$AWESOME_DIR/lain"
+    git clone --depth 1 https://github.com/lcpz/lain.git "$AWESOME_DIR/lain"
 fi
-if [ ! -f "$HOME/.config/awesome/freedesktop/init.lua" ]; then
-    rm -rf "$HOME/.config/awesome/freedesktop"
-    git clone https://github.com/lcpz/awesome-freedesktop.git "$HOME/.config/awesome/freedesktop"
+if [ ! -f "$AWESOME_DIR/freedesktop/init.lua" ]; then
+    rm -rf "$AWESOME_DIR/freedesktop"
+    git clone --depth 1 https://github.com/lcpz/awesome-freedesktop.git "$AWESOME_DIR/freedesktop"
 fi
 
-cp "$HOME/.config/awesome/rc.lua.template" "$HOME/.config/awesome/rc.lua"
-RC_LUA="$HOME/.config/awesome/rc.lua"
+RC_LUA="$AWESOME_DIR/rc.lua"
+THEME_LUA="$AWESOME_DIR/themes/powerarrow-dark/theme.lua"
+[ -f "$AWESOME_DIR/rc.lua.template" ] || die "rc.lua.template fehlt - Copycats-Repo hat sich geändert?"
+[ -f "$THEME_LUA" ] || die "Theme powerarrow-dark nicht gefunden."
+cp "$AWESOME_DIR/rc.lua.template" "$RC_LUA"
 
-# Theme auf powerarrow-dark (Manjaro-Optik) und Alacritty als Standard-Terminal setzen
-sed -i 's/local chosen_theme = .*/local chosen_theme = "powerarrow-dark"/' "$RC_LUA"
-sed -i 's/local terminal     = .*/local terminal     = "alacritty"/' "$RC_LUA"
-sed -i 's/local browser      = .*/local browser      = "firefox"/' "$RC_LUA"
+# Theme, Terminal, Browser
+sed -i -E 's|^local chosen_theme[[:space:]]*=.*|local chosen_theme = "powerarrow-dark"|' "$RC_LUA"
+sed -i -E 's|^local terminal[[:space:]]*=.*|local terminal     = "alacritty"|' "$RC_LUA"
+sed -i -E 's|^local browser[[:space:]]*=.*|local browser      = "firefox"|' "$RC_LUA"
 sed -i 's/"urxvtc"/"alacritty"/g; s/"urxvt"/"alacritty"/g; s/"xterm"/"alacritty"/g' "$RC_LUA"
-sed -i 's/urxvtc/alacritty/g; s/urxvt/alacritty/g; s/xterm/alacritty/g' "$RC_LUA"
 
-THEME_LUA="$HOME/.config/awesome/themes/powerarrow-dark/theme.lua"
-if [ -f "$THEME_LUA" ]; then
-    sed -i "s|theme.wallpaper.*|theme.wallpaper = \"$WALL_FILE\"|" "$THEME_LUA"
-fi
+grep -q 'chosen_theme = "powerarrow-dark"' "$RC_LUA" || warn "Theme-Zeile in rc.lua nicht angepasst - bitte manuell prüfen."
+grep -q 'local terminal.*"alacritty"'      "$RC_LUA" || warn "Terminal-Zeile in rc.lua nicht angepasst - bitte manuell prüfen."
 
-# Autostart & Manjaro-Keybindings sauber ans Ende anhängen (hier sind awful & gears bereits geladen)
-cat << 'EOF' >> "$RC_LUA"
+# Wallpaper & Schrift im Theme (Terminus wird von Pango nicht als Bitmap-Font gerendert)
+sed -i -E "s|^theme\.wallpaper[[:space:]]*=.*|theme.wallpaper = \"$WALL_FILE\"|" "$THEME_LUA"
+sed -i -E 's|^theme\.font[[:space:]]*=.*|theme.font = "JetBrainsMono Nerd Font 9"|' "$THEME_LUA"
+
+# --- Autostart ans Ende der rc.lua (awful & gears sind dort bereits geladen) --
+# pgrep -x vergleicht nur die ersten 15 Zeichen des Prozessnamens -> kürzen.
+cat >> "$RC_LUA" <<'LUA'
 
 -- === Autostart (nur einmal pro Sitzung) ===
 local function run_once(cmd)
-    local findme = cmd
-    local firstspace = cmd:find(" ")
-    if firstspace then
-        findme = cmd:sub(0, firstspace - 1)
-    end
-    awful.spawn.with_shell(string.format("pgrep -u $USER -x %s > /dev/null || (%s)", findme, cmd))
+    local prog = cmd:match("^(%S+)")
+    prog = prog:match("([^/]+)$"):sub(1, 15)
+    awful.spawn.with_shell(string.format("pgrep -u $USER -x '%s' > /dev/null || (%s)", prog, cmd))
 end
 
+awful.spawn.with_shell("xsetroot -cursor_name left_ptr")
 run_once("picom -b")
 run_once("nm-applet")
 run_once("volumeicon")
 run_once("xfce4-power-manager")
+run_once("light-locker --lock-on-suspend")
+run_once("clipit")
+run_once("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
+awful.spawn.with_shell("numlockx on")
 awful.spawn.with_shell("nitrogen --restore")
-awful.spawn.with_shell("pgrep -f polkit-gnome-authentication-agent-1 > /dev/null || /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &")
+LUA
 
--- === Manjaro Keybindings ===
+# --- Manjaro-Keybindings, aber nur auf freien Tasten (Mod+Return existiert schon) ---
+key_free() { ! grep -qE "\{ *modkey[ ,]*\}, *\"$1\"" "$RC_LUA"; }
+
+if key_free d; then ROFI_MODS='{ "Mod4" }'; else ROFI_MODS='{ "Mod4", "Shift" }'; fi
+if key_free q; then CLOSE_MODS='{ "Mod4" }'; else CLOSE_MODS='{ "Mod4", "Shift" }'; fi
+
+cat >> "$RC_LUA" <<LUA
+
+-- === Zusätzliche Keybindings (Rofi-Launcher, Fenster schließen) ===
 root.keys(gears.table.join(
     root.keys(),
-    awful.key({ "Mod4" }, "Return", function () awful.spawn("alacritty") end,
-              {description = "open alacritty", group = "launcher"}),
-    awful.key({ "Mod4" }, "d", function () awful.spawn("rofi -show drun") end,
+    awful.key(${ROFI_MODS}, "d", function () awful.spawn("rofi -show drun") end,
               {description = "rofi launcher", group = "launcher"}),
-    awful.key({ "Mod4" }, "q", function () if client.focus then client.focus:kill() end end,
+    awful.key(${CLOSE_MODS}, "q", function () if client.focus then client.focus:kill() end end,
               {description = "close focused window", group = "client"})
 ))
-EOF
+LUA
 
-echo "=== 9. Alacritty-Basis-Konfiguration (kompatibel mit VM & Hardware) ==="
+# =============================================================================
+info "9. Alacritty-Basis-Konfiguration"
+# =============================================================================
 mkdir -p "$HOME/.config/alacritty"
-cat <<EOF > "$HOME/.config/alacritty/alacritty.toml"
+cat > "$HOME/.config/alacritty/alacritty.toml" <<'EOF'
 [font]
 size = 11.0
 
@@ -156,35 +268,80 @@ opacity = 0.95
 padding = { x = 8, y = 8 }
 EOF
 
-echo "=== 10. GTK, Icons & LightDM aktivieren ==="
-mkdir -p "$HOME/.config/gtk-3.0"
-cat <<EOF > "$HOME/.config/gtk-3.0/settings.ini"
+# =============================================================================
+info "10. GTK, Cursor, Tastaturlayout & LightDM"
+# =============================================================================
+for v in 3.0 4.0; do
+    mkdir -p "$HOME/.config/gtk-$v"
+    cat > "$HOME/.config/gtk-$v/settings.ini" <<'EOF'
 [Settings]
 gtk-theme-name=Nordic
 gtk-icon-theme-name=Nordzy-dark
 gtk-font-name=Noto Sans 10
-gtk-cursor-theme-name=Breeze_Snow
+gtk-cursor-theme-name=Adwaita
 gtk-application-prefer-dark-theme=1
 EOF
+done
 
-sudo sed -i 's/^#greeter-session=.*/greeter-session=lightdm-gtk-greeter/' /etc/lightdm/lightdm.conf
-sudo sed -i 's/^#user-session=.*/user-session=awesome/' /etc/lightdm/lightdm.conf
-sudo sed -i 's/^#logind-check-graphical=.*/logind-check-graphical=true/' /etc/lightdm/lightdm.conf
+# Cursor-Theme auch für Nicht-GTK-Programme und den Root-Window
+mkdir -p "$HOME/.icons/default"
+cat > "$HOME/.icons/default/index.theme" <<'EOF'
+[Icon Theme]
+Name=Default
+Inherits=Adwaita
+EOF
 
-cat <<EOF | sudo tee /etc/lightdm/lightdm-gtk-greeter.conf > /dev/null
+# X11-Tastaturlayout (archinstall setzt oft nur die Konsole)
+sudo localectl set-x11-keymap "$KEYMAP_X11" || warn "X11-Keymap konnte nicht gesetzt werden."
+
+# LightDM per Drop-in statt sed auf auskommentierte Zeilen
+sudo mkdir -p /etc/lightdm/lightdm.conf.d
+sudo tee /etc/lightdm/lightdm.conf.d/50-awesome.conf >/dev/null <<'EOF'
+[Seat:*]
+greeter-session=lightdm-gtk-greeter
+user-session=awesome
+greeter-setup-script=/usr/bin/numlockx on
+EOF
+
+sudo tee /etc/lightdm/lightdm-gtk-greeter.conf >/dev/null <<'EOF'
 [greeter]
 theme-name=Nordic
 icon-theme-name=Nordzy-dark
 font-name=Noto Sans 10
+cursor-theme-name=Adwaita
 background=#2e3440
 EOF
+
+# NetworkManager statt systemd-networkd/iwd (Konflikte vermeiden)
+for svc in systemd-networkd systemd-networkd.socket systemd-networkd-wait-online iwd; do
+    if systemctl is-enabled "$svc" &>/dev/null; then
+        warn "Deaktiviere $svc zugunsten von NetworkManager."
+        sudo systemctl disable "$svc" || true
+    fi
+done
 
 sudo systemctl set-default graphical.target
 sudo systemctl enable NetworkManager
 sudo systemctl enable --force lightdm
 
-echo "=== 11. Prüfung ==="
-ls -lh "$HOME/.config/awesome/rc.lua" "$WALL_FILE"
-awesome -k
+# =============================================================================
+info "11. Prüfung"
+# =============================================================================
+ls -lh "$RC_LUA" "$WALL_FILE"
+if awesome -k; then
+    echo "Awesome-Konfiguration: Syntax OK."
+else
+    die "Syntaxfehler in $RC_LUA - bitte Ausgabe oben prüfen."
+fi
 
-echo "=== FERTIG! Bitte jetzt 'sudo reboot' ausführen. ==="
+cat <<EOF
+
+=== FERTIG! ===
+Jetzt neu starten:  sudo reboot
+
+Tipps:
+  * Mod = Super-Taste. Mod+Return = Terminal, Mod+Shift+c = Fenster schließen, Mod+s = Hilfe.
+  * Rofi-Launcher: Mod+d (falls die Taste schon belegt war: Mod+Shift+d)
+  * Fehler beim Start? Awesome zeigt oben eine Meldung; Log: $LOG
+  * Falls Alacritty in der VM nicht startet: LIBGL_ALWAYS_SOFTWARE=1 alacritty
+EOF
