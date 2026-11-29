@@ -109,6 +109,10 @@ if [ -f "$THEME_LUA" ]; then
         rm -f "$THEME_LUA.bak.$STAMP"
         echo "Theme war bereits repariert - nichts zu tun."
     fi
+    # Awesome-Prompt (Mod+r / Mod+x) und Menubar speichern ihre Historie in ~/.cache/awesome;
+    # fehlt das Verzeichnis, kann das zu "attempt to index a nil value" in prompt.lua führen.
+    mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/awesome"
+
     echo "Zeile 237 der theme.lua lautet jetzt:"
     sed -n '237p' "$THEME_LUA" || true
 
