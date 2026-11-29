@@ -4,15 +4,23 @@
 # Voraussetzung: frische Installation mit archinstall (offizielles ISO),
 #                normaler Benutzer mit sudo-Rechten, Internetverbindung.
 #
-# Aufruf:   bash arch-awesome-setup.sh
-# Optional: KEYMAP_X11=at INSTALL_PAMAC=0 bash arch-awesome-setup.sh
-# Log:      ~/arch-awesome-setup.log
+# Aufruf:   bash install.sh
+# Optionen (Umgebungsvariablen, Standard in Klammern):
+#   KEYMAP_X11=de       X11-Tastaturlayout (de, at, ch, us ...)
+#   INSTALL_PAMAC=1     pamac-aur aus dem AUR bauen (0 = überspringen, spart viel Zeit)
+#   DESKTOP_ICONS=0     1 = pcmanfm als Desktop-Manager (Icons, Rechtsklick-Menü)
+#                       statt reinem Hintergrundbild über nitrogen
+# Beispiel: KEYMAP_X11=at INSTALL_PAMAC=0 bash install.sh
+# Log:      ~/arch-awesome-install.log
+#
+# Danach: neu starten, in Awesome anmelden, dann post-install.sh ausführen.
 # =============================================================================
 set -euo pipefail
 
 KEYMAP_X11="${KEYMAP_X11:-de}"      # X11-Tastaturlayout (de, at, ch, us ...)
 INSTALL_PAMAC="${INSTALL_PAMAC:-1}" # 1 = pamac-aur aus dem AUR bauen (dauert lange)
-LOG="$HOME/arch-awesome-setup.log"
+DESKTOP_ICONS="${DESKTOP_ICONS:-0}" # 1 = pcmanfm --desktop statt nitrogen
+LOG="$HOME/arch-awesome-install.log"
 
 info()  { printf '\n\033[1;34m=== %s ===\033[0m\n' "$*"; }
 warn()  { printf '\033[1;33mWARNUNG: %s\033[0m\n' "$*"; }
@@ -84,7 +92,7 @@ install_official \
     lxappearance arandr nitrogen numlockx xdotool \
     gparted htop btop fastfetch timeshift \
     noto-fonts noto-fonts-emoji ttf-dejavu ttf-jetbrains-mono-nerd \
-    adwaita-icon-theme \
+    adwaita-icon-theme libcanberra \
     firefox-i18n-de thunderbird-i18n-de libreoffice-fresh-de hunspell-de
 
 # =============================================================================
@@ -210,6 +218,24 @@ grep -q 'local terminal.*"alacritty"'      "$RC_LUA" || warn "Terminal-Zeile in 
 sed -i -E "s|^theme\.wallpaper[[:space:]]*=.*|theme.wallpaper = \"$WALL_FILE\"|" "$THEME_LUA"
 sed -i -E 's|^theme\.font[[:space:]]*=.*|theme.font = "JetBrainsMono Nerd Font 9"|' "$THEME_LUA"
 
+# --- Copycats-Bugs im Theme (nil-Werte -> "attempt to compare nil with number") ---
+# Fix 1: Batterie-Widget: "not bat_now.perc and tonumber(...) <= 5" vergleicht nil mit
+#        einer Zahl, sobald bat_now.perc leer ist (VM, Desktop-PC).
+grep -q 'not bat_now\.perc and' "$THEME_LUA" && \
+    sed -i 's/not bat_now\.perc and/bat_now.perc and/g' "$THEME_LUA"
+# Fix 2: Batterie-Anzeige darf bei leerem Wert nicht an nil scheitern.
+grep -q '" " \.\. bat_now\.perc \.\.' "$THEME_LUA" && \
+    sed -i 's/" " \.\. bat_now\.perc \.\./" " .. (bat_now.perc or 0) ../g' "$THEME_LUA"
+# Fix 3: Lautstärke-Widget: volume_now.level ist nil, wenn amixer nichts liefert
+#        (kein Audiogerät / kein Mixer 'Master', z. B. in VMs).
+if grep -q 'volume_now\.level' "$THEME_LUA" && ! grep -q 'volume_now\.level or 0' "$THEME_LUA"; then
+    sed -i 's/\bvolume_now\.level\b/(volume_now.level or 0)/g' "$THEME_LUA"
+fi
+
+# Awesome-Prompt (Mod+r / Mod+x) und Menubar speichern ihre Historie in ~/.cache/awesome;
+# fehlt das Verzeichnis, kann das zu "attempt to index a nil value" in prompt.lua führen.
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/awesome"
+
 # --- Autostart ans Ende der rc.lua (awful & gears sind dort bereits geladen) --
 # pgrep -x vergleicht nur die ersten 15 Zeichen des Prozessnamens -> kürzen.
 cat >> "$RC_LUA" <<'LUA'
@@ -230,8 +256,33 @@ run_once("light-locker --lock-on-suspend")
 run_once("clipit")
 run_once("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
 awful.spawn.with_shell("numlockx on")
+LUA
+
+if [ "$DESKTOP_ICONS" = "1" ]; then
+    # pcmanfm als Desktop-Manager: Icons + Rechtsklick-Menü; Hintergrund aus dessen Konfiguration
+    install_official pcmanfm
+    mkdir -p "$HOME/.config/pcmanfm/default"
+    cat > "$HOME/.config/pcmanfm/default/desktop-items-0.conf" <<EOF
+[*]
+wallpaper_mode=crop
+wallpaper=$WALL_FILE
+desktop_bg=#2e3440
+desktop_fg=#eceff4
+desktop_shadow=#000000
+show_wm_menu=0
+sort=mtime;ascending;
+show_documents=0
+show_trash=1
+show_mounts=0
+EOF
+    cat >> "$RC_LUA" <<'LUA'
+awful.spawn.with_shell("pgrep -f '[p]cmanfm --desktop' > /dev/null || pcmanfm --desktop")
+LUA
+else
+    cat >> "$RC_LUA" <<'LUA'
 awful.spawn.with_shell("nitrogen --restore")
 LUA
+fi
 
 # --- Manjaro-Keybindings, aber nur auf freien Tasten (Mod+Return existiert schon) ---
 key_free() { ! grep -qE "\{ *modkey[ ,]*\}, *\"$1\"" "$RC_LUA"; }
@@ -338,6 +389,7 @@ cat <<EOF
 
 === FERTIG! ===
 Jetzt neu starten:  sudo reboot
+Danach in Awesome anmelden, ein Terminal öffnen (Mod+Return) und ausführen:  bash post-install.sh
 
 Tipps:
   * Mod = Super-Taste. Mod+Return = Terminal, Mod+Shift+c = Fenster schließen, Mod+s = Hilfe.
