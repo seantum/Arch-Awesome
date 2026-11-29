@@ -76,15 +76,41 @@ info "0. Awesome-Theme-Fixes"
 # =============================================================================
 THEME_LUA="$HOME/.config/awesome/themes/powerarrow-dark/theme.lua"
 if [ -f "$THEME_LUA" ]; then
-    # Copycats-Bug: Das Batterie-Widget vergleicht nil mit einer Zahl, wenn keine Batterie
-    # vorhanden ist (VM, Desktop-PC) -> "attempt to compare nil with number"
+    cp "$THEME_LUA" "$THEME_LUA.bak.$STAMP"
+    CHANGED=0
+
+    # Fix 1 - Batterie-Widget (Copycats-Bug): "not bat_now.perc and tonumber(...) <= 5"
+    # vergleicht nil mit einer Zahl, sobald bat_now.perc leer ist (VM, Desktop-PC,
+    # ACPI ohne Kapazitätsangabe) -> "attempt to compare nil with number".
     if grep -q 'not bat_now\.perc and' "$THEME_LUA"; then
-        cp "$THEME_LUA" "$THEME_LUA.bak.$STAMP"
         sed -i 's/not bat_now\.perc and/bat_now.perc and/g' "$THEME_LUA"
-        echo "Batterie-Widget in theme.lua repariert (Backup: theme.lua.bak.$STAMP)."
-    else
-        echo "Batterie-Widget bereits in Ordnung - nichts zu tun."
+        CHANGED=1
+        echo "Fix 1: Batterie-Bedingung korrigiert."
     fi
+    # ... und die Anzeige selbst darf bei leerem Wert nicht an nil scheitern
+    if grep -q '" " \.\. bat_now\.perc \.\.' "$THEME_LUA"; then
+        sed -i 's/" " \.\. bat_now\.perc \.\./" " .. (bat_now.perc or 0) ../g' "$THEME_LUA"
+        CHANGED=1
+        echo "Fix 2: Batterie-Anzeige gegen leeren Wert abgesichert."
+    fi
+
+    # Fix 3 - Lautstärke-Widget: volume_now.level ist nil, wenn amixer nichts liefert
+    # (kein Audiogerät/kein Mixer 'Master', z. B. in VMs) -> gleicher Fehler bei
+    # "tonumber(volume_now.level) <= 50" bzw. beim Zusammensetzen der Anzeige.
+    if grep -q 'volume_now\.level' "$THEME_LUA" && ! grep -q 'volume_now\.level or 0' "$THEME_LUA"; then
+        sed -i 's/\bvolume_now\.level\b/(volume_now.level or 0)/g' "$THEME_LUA"
+        CHANGED=1
+        echo "Fix 3: Lautstärke-Widget gegen leeren Wert abgesichert."
+    fi
+
+    if [ "$CHANGED" = "1" ]; then
+        echo "Backup des Originals: theme.lua.bak.$STAMP"
+    else
+        rm -f "$THEME_LUA.bak.$STAMP"
+        echo "Theme war bereits repariert - nichts zu tun."
+    fi
+    echo "Zeile 237 der theme.lua lautet jetzt:"
+    sed -n '237p' "$THEME_LUA" || true
 
     if command -v awesome >/dev/null; then
         if awesome -k; then
