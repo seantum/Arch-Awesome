@@ -361,11 +361,12 @@ fade-out-step = 0.06;
 fade-delta = 8;
 
 # --- Transparenz ---
-inactive-opacity = 0.96;
+inactive-opacity = 1.0;
 frame-opacity = 1.0;
 inactive-opacity-override = false;
 focus-exclude = [ "class_g = 'Rofi'" ];
 opacity-rule = [
+    "100:class_g = 'Alacritty'",
     "100:class_g = 'firefox'",
     "100:class_g = 'vlc'",
     "100:class_g = 'Gimp'",
