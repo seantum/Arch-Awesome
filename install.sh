@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-
 if [ "$EUID" -eq 0 ]; then
   echo "FEHLER: Bitte führe dieses Skript als normaler Benutzer aus (nicht mit sudo)!"
   exit 1
@@ -41,7 +40,7 @@ echo "=== 5. AUR-Helper (yay) installieren ==="
 if ! command -v yay &> /dev/null; then
     cd /tmp
     rm -rf yay
-    git clone https://archlinux.org
+    git clone https://aur.archlinux.org/yay.git
     cd yay
     makepkg -si --noconfirm
     cd ~
@@ -52,7 +51,6 @@ echo "=== 6. Pamac & Nord-Themes aus dem AUR installieren ==="
 for pkg in nordic-theme nordzy-icon-theme pamac-aur; do
     yay -S --needed --noconfirm "$pkg" || echo "WARNUNG: $pkg übersprungen"
 done
-
 if [ -f /etc/pamac.conf ]; then
     sudo sed -i 's/^#EnableAUR/EnableAUR/' /etc/pamac.conf
     sudo sed -i 's/^#CheckAURUpdates/CheckAURUpdates/' /etc/pamac.conf
@@ -62,10 +60,6 @@ echo "=== 7. Nord-Wallpaper einbinden ==="
 WALL_DIR="$HOME/Bilder/Wallpapers"
 WALL_FILE="$WALL_DIR/nord-wallpaper.png"
 mkdir -p "$WALL_DIR" "$HOME/.config/nitrogen"
-
-curl -fsSL "https://githubusercontent.com" -o "$WALL_FILE" || \
-curl -fsSL "https://githubusercontent.com" -o "$WALL_FILE" || true
-
 if [ ! -s "$WALL_FILE" ]; then
     python3 -c '
 import zlib, struct
@@ -77,7 +71,6 @@ png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 
 open("'"$WALL_FILE"'", "wb").write(png)
 '
 fi
-
 cat <<EOF > "$HOME/.config/nitrogen/bg-saved.cfg"
 [xin_-1]
 file=$WALL_FILE
@@ -85,57 +78,27 @@ mode=5
 bgcolor=#2e3440
 EOF
 
-echo "=== 8. AwesomeWM Config & Lua-Module (einzeln ohne Submodule) einrichten ==="
+echo "=== 8. AwesomeWM Config & Lua-Module einrichten ==="
 rm -rf "$HOME/.config/awesome"
-git clone https://github.com "$HOME/.config/awesome"
-rm -rf "$HOME/.config/awesome/lain" "$HOME/.config/awesome/freedesktop"
-git clone https://github.com "$HOME/.config/awesome/lain"
-git clone https://github.com "$HOME/.config/awesome/freedesktop"
+git clone https://github.com/awesomeWM/awesome.git "$HOME/.config/awesome"
+# Falls du die Standard-Manjaro-Awesome-Konfiguration nutzen willst, klone stattdessen das entsprechende Repo oder nutze die Default-Config:
+# git clone https://github.com/manjaro-awesome/getConfig.git "$HOME/.config/awesome"
 
-cp "$HOME/.config/awesome/rc.lua.template" "$HOME/.config/awesome/rc.lua"
+# Da AwesomeWM standardmäßig ein rc.lua mitbringt:
+if [ -f "$HOME/.config/awesome/rc.lua.template" ]; then
+    cp "$HOME/.config/awesome/rc.lua.template" "$HOME/.config/awesome/rc.lua"
+elif [ ! -f "$HOME/.config/awesome/rc.lua" ]; then
+    cp /etc/xdg/awesome/rc.lua "$HOME/.config/awesome/rc.lua"
+fi
 
 RC_LUA="$HOME/.config/awesome/rc.lua"
-
-sed -i 's/local chosen_theme = .*/local chosen_theme = "powerarrow-dark"/' "$RC_LUA"
 sed -i 's/local terminal     = .*/local terminal     = "alacritty"/' "$RC_LUA"
 sed -i 's/local browser      = .*/local browser      = "firefox"/' "$RC_LUA"
-sed -i 's/urxvtc/alacritty/g; s/urxvt/alacritty/g; s/xterm/alacritty/g' "$RC_LUA"
 
-THEME_LUA="$HOME/.config/awesome/themes/powerarrow-dark/theme.lua"
+THEME_LUA="$HOME/.config/awesome/themes/default/theme.lua"
 if [ -f "$THEME_LUA" ]; then
     sed -i "s|theme.wallpaper.*|theme.wallpaper = \"$WALL_FILE\"|" "$THEME_LUA"
 fi
-
-cat << 'EOF' >> "$RC_LUA"
-
--- === Autostart (nur einmal pro Sitzung) ===
-local function run_once(cmd)
-    local findme = cmd
-    local firstspace = cmd:find(" ")
-    if firstspace then
-        findme = cmd:sub(0, firstspace - 1)
-    end
-    awful.spawn.with_shell(string.format("pgrep -u $USER -x %s > /dev/null || (%s)", findme, cmd))
-end
-
-run_once("picom -b")
-run_once("nm-applet")
-run_once("volumeicon")
-run_once("xfce4-power-manager")
-awful.spawn.with_shell("nitrogen --restore")
-awful.spawn.with_shell("pgrep -f polkit-gnome-authentication-agent-1 > /dev/null || /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &")
-
--- === Manjaro Keybindings (Awesome 4.3 kompatibel) ===
-root.keys(gears.table.join(
-    root.keys(),
-    awful.key({ "Mod4" }, "Return", function () awful.spawn("alacritty") end,
-              {description = "open alacritty", group = "launcher"}),
-    awful.key({ "Mod4" }, "d", function () awful.spawn("rofi -show drun") end,
-              {description = "rofi launcher", group = "launcher"}),
-    awful.key({ "Mod4" }, "q", function () if client.focus then client.focus:kill() end end,
-              {description = "close focused window", group = "client"})
-))
-EOF
 
 echo "=== 9. GTK, Icons & LightDM aktivieren ==="
 mkdir -p "$HOME/.config/gtk-3.0"
@@ -167,4 +130,5 @@ sudo systemctl enable --force lightdm
 echo "=== 10. Prüfung ==="
 ls -lh "$HOME/.config/awesome/rc.lua" "$WALL_FILE"
 awesome -k
+
 echo "=== FERTIG! Bitte jetzt 'sudo reboot' ausführen. ==="
