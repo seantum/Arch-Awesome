@@ -2,6 +2,7 @@
 # =============================================================================
 # post-install.sh - Feinschliff nach arch-awesome-setup.sh
 #
+#   0. Fixes       Copycats-Bug im Theme (Batterie-Widget: "compare nil with number")
 #   1. Rofi        Nord-Theme mit Icons
 #   2. Zsh         Manjaro-Stil (Autosuggestions, Syntax-Highlighting,
 #                  History-Suche, command-not-found, Starship-Prompt)
@@ -12,7 +13,7 @@
 #
 # Aufruf:   bash post-install.sh
 # Optionen (Umgebungsvariablen, Standard in Klammern):
-#   DO_ROFI=1  DO_ZSH=1  DO_PICOM=1  DO_TIMESHIFT=1   einzelne Teile abwählen mit 0
+#   DO_FIXES=1  DO_ROFI=1  DO_ZSH=1  DO_PICOM=1  DO_TIMESHIFT=1   Teile abwählen mit 0
 #   FIRST_SNAPSHOT=1      ersten Timeshift-Snapshot sofort anlegen (1)
 #   INSTALL_AUTOSNAP=0    timeshift-autosnap (Snapshot vor jedem pacman-Update) (0)
 # Beispiel: DO_ZSH=0 INSTALL_AUTOSNAP=1 bash post-install.sh
@@ -20,6 +21,7 @@
 # =============================================================================
 set -euo pipefail
 
+DO_FIXES="${DO_FIXES:-1}"
 DO_ROFI="${DO_ROFI:-1}"
 DO_ZSH="${DO_ZSH:-1}"
 DO_PICOM="${DO_PICOM:-1}"
@@ -67,6 +69,34 @@ backup_file() {   # bestehende Datei sichern, statt sie stillschweigend zu über
 }
 
 sudo pacman -Syu --noconfirm   # aktuelle Paketdatenbank + kein Partial-Upgrade
+
+# =============================================================================
+if [ "$DO_FIXES" = "1" ]; then
+info "0. Awesome-Theme-Fixes"
+# =============================================================================
+THEME_LUA="$HOME/.config/awesome/themes/powerarrow-dark/theme.lua"
+if [ -f "$THEME_LUA" ]; then
+    # Copycats-Bug: Das Batterie-Widget vergleicht nil mit einer Zahl, wenn keine Batterie
+    # vorhanden ist (VM, Desktop-PC) -> "attempt to compare nil with number"
+    if grep -q 'not bat_now\.perc and' "$THEME_LUA"; then
+        cp "$THEME_LUA" "$THEME_LUA.bak.$STAMP"
+        sed -i 's/not bat_now\.perc and/bat_now.perc and/g' "$THEME_LUA"
+        echo "Batterie-Widget in theme.lua repariert (Backup: theme.lua.bak.$STAMP)."
+    else
+        echo "Batterie-Widget bereits in Ordnung - nichts zu tun."
+    fi
+
+    if command -v awesome >/dev/null; then
+        if awesome -k; then
+            echo "Awesome-Konfiguration: Syntax OK (neu laden mit Super+Ctrl+R)."
+        else
+            warn "awesome -k meldet einen Fehler - bitte Ausgabe oben prüfen."
+        fi
+    fi
+else
+    warn "$THEME_LUA nicht gefunden - Fixes übersprungen."
+fi
+fi
 
 # =============================================================================
 if [ "$DO_ROFI" = "1" ]; then
